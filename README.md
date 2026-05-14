@@ -1,214 +1,121 @@
 # S3 Explorer
 
-An interactive CLI tool for browsing and downloading files from AWS S3 buckets with fuzzy search, keyboard navigation, and beautiful terminal UI.
+An interactive CLI for browsing and downloading files from AWS S3 buckets — with **instant inline filtering**, keyboard navigation, and a clean terminal UI.
 
-![S3 Explorer](https://img.shields.io/badge/version-1.0.0-blue) ![Python](https://img.shields.io/badge/python-3.8+-green) ![License](https://img.shields.io/badge/license-MIT-yellow)
-
----
-
-## 📋 Table of Contents
-
-- [Features](#-features)
-- [Requirements](#-requirements)
-- [Installation](#-installation)
-- [Quick Start](#-quick-start)
-- [Usage](#-usage)
-- [Commands](#-commands)
-- [Configuration](#-configuration)
-- [FAQ](#-faq)
-- [Troubleshooting](#-troubleshooting)
-- [License](#-license)
+![Python](https://img.shields.io/badge/python-3.8+-green) ![License](https://img.shields.io/badge/license-MIT-yellow)
 
 ---
 
-## ✨ Features
+## Features
 
-### Core Features
-- 🔍 **Fuzzy Search** - Find files quickly with intelligent fuzzy matching
-- ⌨️ **Keyboard Navigation** - Full keyboard control with arrow keys
-- ⏱️ **Debounced Input** - 300ms debounce to avoid excessive API calls
-- 📁 **Folder Navigation** - Browse through S3 bucket structure
-- ⬇️ **Direct Downloads** - Download files to your Downloads folder
-- 🎨 **Rich Terminal UI** - Beautiful, colorful output with ANSI formatting
-
-### Advanced Features
-- 💾 **Profile Support** - Save and load credentials for quick access
-- 🔄 **Recent Buckets** - Quick access to recently used buckets
-- 📊 **File Size Display** - Human-readable file sizes
-- 🏠 **Breadcrumb Navigation** - Clear path display
-- 🔍 **Extension Filtering** - Filter search by file types (pdf, xlsx, etc.)
-- ⚡ **Fast Fuzzy Matching** - Uses rapidfuzz for efficient matching
+- **Inline live filter** — press `/`, type, and the listing filters instantly (no extra S3 calls)
+- **Fuzzy match highlight** — matched text highlighted in yellow as you type
+- **Keyboard navigation** — arrow keys, PgUp/PgDn, Home/End
+- **Date column** — shows `LastModified` date for every file
+- **File size display** — human-readable (B / KB / MB / GB)
+- **Download with progress** — rich progress bar, duplicate-safe filenames
+- **Folder navigation** — browse nested S3 prefixes like a filesystem
+- **Profile support** — save and load named credential sets
+- **Recent buckets** — quick access to previously used buckets
 
 ---
 
-## 📦 Requirements
+## Requirements
 
-- Python 3.8 or higher
-- AWS Account with valid credentials
-- Internet connection (for S3 access)
+- Python 3.8+
+- AWS credentials with at least `s3:GetBucketLocation`, `s3:ListBucket`, `s3:GetObject`
 
-### Python Packages
-- `boto3` - AWS SDK for Python
-- `click` - CLI framework
-- `rich` - Rich terminal formatting
-- `rapidfuzz` - Fuzzy string matching
-- `prompt-toolkit` - Advanced terminal UI
+### Dependencies
+
+```
+boto3          AWS SDK
+click          CLI argument parsing
+rich           Terminal formatting and download progress
+rapidfuzz      Fast fuzzy matching
+prompt-toolkit Full-screen TUI
+```
 
 ---
 
-## 🚀 Installation
-
-### 1. Clone or Download
+## Installation
 
 ```bash
-# If you already have the project
-cd /home/saravananravi/Documents/s3-explorer
-
-# Or clone via git (if you have git)
-git clone https://github.com/your-repo/s3-explorer.git
+# 1. Clone
+git clone https://github.com/fabulate-global/s3-explorer.git
 cd s3-explorer
-```
 
-### 2. Create Virtual Environment (Recommended)
+# 2. Create virtual environment
+uv venv .venv && source .venv/bin/activate
+# or: python -m venv .venv && source .venv/bin/activate
 
-```bash
-# Using uv (recommended)
-uv venv .venv
-source .venv/bin/activate
-
-# Or using virtualenv
-python -m venv .venv
-source .venv/bin/activate  # Linux/macOS
-# or
-.venv\Scripts\activate      # Windows
-
-# Or using pip
-python -m venv .venv
-source .venv/bin/activate
-```
-
-### 3. Install Dependencies
-
-```bash
-# Using uv (recommended)
+# 3. Install dependencies
 uv pip install -r requirements.txt
+# or: pip install -r requirements.txt
 
-# Or using pip
-pip install -r requirements.txt
-```
-
-### 4. Install as Package (Optional)
-
-```bash
-# Install in editable mode
+# 4. (Optional) install as a command
 uv pip install -e .
-
-# Now you can use 's3-explorer' command directly
-s3-explorer --help
+# Now you can run: s3-explorer --help
 ```
 
 ---
 
-## 🏃 Quick Start
-
-### Basic Usage
+## Quick Start
 
 ```bash
-# Activate environment
-source .venv/bin/activate
+# With explicit credentials
+python -m s3_explorer -k AKIAXXXX -s SECRET -r ap-southeast-2 -b my-bucket
 
-# Run with credentials
-python -m s3_explorer \
-  --access-key AKIAXXXXXXXXXXXX \
-  --secret-key your-secret-key \
-  --region us-east-1 \
-  --bucket my-bucket-name
-```
+# Using environment variables
+export AWS_ACCESS_KEY_ID=AKIAXXXX
+export AWS_SECRET_ACCESS_KEY=your-secret
+export AWS_DEFAULT_REGION=ap-southeast-2
+python -m s3_explorer -b my-bucket
 
-### With Environment Variables
-
-```bash
-# Set environment variables
-export AWS_ACCESS_KEY_ID=your-access-key
-export AWS_SECRET_ACCESS_KEY=your-secret-key
-export AWS_DEFAULT_REGION=us-east-1
-
-# Run without specifying credentials
-python -m s3_explorer --bucket my-bucket-name
-```
-
-### Quick Demo
-
-```bash
-# Minimal run (will prompt for missing credentials)
-python -m s3_explorer -b my-bucket -k KEY -s SECRET -r ap-southeast-2
+# Using a saved profile
+python -m s3_explorer --profile work
 ```
 
 ---
 
-## 📖 Usage
-
-### Command Line Options
+## Command-Line Options
 
 | Option | Short | Default | Description |
 |--------|-------|---------|-------------|
-| `--access-key` | `-k` | env var | AWS Access Key ID |
-| `--secret-key` | `-s` | env var | AWS Secret Access Key |
-| `--region` | `-r` | us-east-1 | AWS Region |
-| `--bucket` | `-b` | - | S3 Bucket name (required) |
-| `--download-dir` | `-d` | ~/Downloads/s3-explorer | Download directory |
-| `--max-results` | `-m` | 50 | Max search results |
-| `--ext` | `-e` | - | Filter by extensions (pdf,xlsx) |
-| `--profile` | `-p` | - | Load saved profile |
-| `--quiet` | `-q` | false | Minimal output mode |
-
-### Examples
-
-#### Example 1: Basic Navigation
-```bash
-python -m s3_explorer -k KEY -s SECRET -r ap-southeast-2 -b my-bucket
-```
-
-#### Example 2: Filter by Extension
-```bash
-# Only show PDF and Excel files
-python -m s3_explorer -k KEY -s SECRET -r ap-southeast-2 -b my-bucket -e pdf,xlsx
-```
-
-#### Example 3: Custom Download Location
-```bash
-python -m s3_explorer -k KEY -s SECRET -r ap-southeast-2 -b my-bucket -d ~/Desktop/downloads
-```
-
-#### Example 4: Limited Results
-```bash
-# Show only 10 results
-python -m s3_explorer -k KEY -s SECRET -r ap-southeast-2 -b my-bucket -m 10
-```
+| `--access-key` | `-k` | `AWS_ACCESS_KEY_ID` env | AWS Access Key ID |
+| `--secret-key` | `-s` | `AWS_SECRET_ACCESS_KEY` env | AWS Secret Access Key |
+| `--region` | `-r` | `us-east-1` | AWS Region |
+| `--bucket` | `-b` | *(required)* | S3 Bucket name |
+| `--download-dir` | `-d` | `~/Downloads/s3-explorer` | Download directory |
+| `--max-results` | `-m` | `50` | Max results shown |
+| `--ext` | `-e` | *(none)* | Filter by extensions, e.g. `pdf,xlsx` |
+| `--profile` | `-p` | *(none)* | Load a saved credential profile |
+| `--quiet` | `-q` | `false` | Suppress info messages |
 
 ---
 
-## ⌨️ Commands
+## Keyboard Reference
 
 ### Navigation
 
 | Key | Action |
 |-----|--------|
-| `↑` / `k` | Move selection up |
-| `↓` / `j` | Move selection down |
-| `Enter` | Open folder / Download file |
-| `o` / `l` | Open selected item |
-| `h` | Go to bucket root (home) |
-| `..` | Go to parent directory |
+| `↑` / `↓` | Move selection up / down |
+| `PgUp` / `PgDn` | Jump 10 items |
+| `Home` / `End` | Jump to first / last item |
+| `Enter` / `o` | Open folder or download file |
+| `h` | Go to bucket root |
 
-### Search
+### Inline Filter  *(like browser Ctrl+F)*
 
 | Key | Action |
 |-----|--------|
-| `/` | Open search mode |
-| `Esc` | Cancel search |
-| `Enter` | Select search result |
-| `↑` / `↓` | Navigate results |
+| `/` | Enter filter mode — start typing to filter the current listing |
+| *any char* | Append to filter; listing updates on every keystroke |
+| `Backspace` | Edit filter; on empty filter → exit filter mode |
+| `Esc` | Clear filter and show all items |
+
+Filtering works on the **already-loaded directory listing** — no extra S3 calls.
+Matched characters are highlighted in yellow.
 
 ### Actions
 
@@ -217,296 +124,157 @@ python -m s3_explorer -k KEY -s SECRET -r ap-southeast-2 -b my-bucket -m 10
 | `d` | Download selected file |
 | `r` | Refresh current directory |
 | `?` | Show help |
-
-### Quit
-
-| Key | Action |
-|-----|--------|
-| `q` | Quit S3 Explorer |
-| `Ctrl+C` | Force quit |
+| `q` / `Ctrl+C` | Quit |
 
 ---
 
-## ⚙️ Configuration
+## What It Looks Like
 
-### Environment Variables
-
-S3 Explorer automatically reads these environment variables:
-
-```bash
-# Required for AWS authentication
-AWS_ACCESS_KEY_ID=your-access-key
-AWS_SECRET_ACCESS_KEY=your-secret-key
-AWS_DEFAULT_REGION=us-east-1
-
-# Optional: Custom download location (Linux)
-XDG_DOWNLOAD_DIR=~/Downloads
-```
-
-### Configuration Files
-
-Configuration is stored in `~/.config/s3-explorer/`:
+### Directory view
 
 ```
-~/.config/s3-explorer/
-├── config.json      # General settings
-├── profiles.json    # Saved credential profiles
-└── recent.json      # Recently accessed buckets
+  ═══ S3 Explorer — s3://my-bucket/reports/ ═══
+
+  #    Type   Name                                       Size       Modified
+  ──── ────── ────────────────────────────────────────── ────────── ────────────
+
+❯ 1    📂     ..                                         -          -
+  2    📁     2024/                                      -          -
+  3    📁     2023/                                      -          -
+  4    📄     summary.pdf                                1.2 MB     2024-11-03
+  5    📄     annual-report.xlsx                         450.0 KB   2024-10-15
+
+  Folders: 2 | Files: 2 | items 1–5 of 5
+  [↑↓] Navigate  [Enter/o] Open  [d] Download  [/] Filter  [r] Refresh  [?] Help  [q] Quit
 ```
 
-### Saving Profiles
+### With filter active (press `/` then type)
 
-Profiles can be saved manually by editing `~/.config/s3-explorer/profiles.json`:
+```
+  ═══ S3 Explorer — s3://my-bucket/reports/ ═══
+  🔍  annual▌  (1 of 4 shown)
+  [Backspace] Edit  [Esc] Clear  [↑↓] Navigate  [Enter] Open  [d] Download
+
+  #    Type   Name                                       Size       Modified
+  ──── ────── ────────────────────────────────────────── ────────── ────────────
+
+❯ 1    📄     annual-report.xlsx                         450.0 KB   2024-10-15
+
+  filtered 1/4
+```
+
+---
+
+## Download Behaviour
+
+- Default download directory: `~/Downloads/s3-explorer/`  
+  (Linux: uses `$XDG_DOWNLOAD_DIR/s3-explorer/` if set)
+- Override with `--download-dir /path/to/folder`
+- Duplicate filenames get a timestamp suffix: `report_20241103_153022.pdf`
+- Rich progress bar shown during download
+
+---
+
+## Saved Profiles
+
+Create `~/.config/s3-explorer/profiles.json`:
 
 ```json
 {
   "work": {
     "access_key": "AKIA...",
-    "secret_key": "xxx",
-    "region": "us-east-1",
+    "secret_key": "...",
+    "region": "ap-southeast-2",
     "bucket": "work-bucket"
   },
   "personal": {
     "access_key": "AKIA...",
-    "secret_key": "xxx",
-    "region": "ap-southeast-2",
+    "secret_key": "...",
+    "region": "us-east-1",
     "bucket": "personal-bucket"
   }
 }
 ```
 
-### Loading a Profile
+Load with: `python -m s3_explorer --profile work`
 
-```bash
-python -m s3_explorer --profile work
+Configuration files live in `~/.config/s3-explorer/`:
+
+```
+~/.config/s3-explorer/
+├── profiles.json   # Named credential profiles
+└── recent.json     # Last 5 used buckets (auto-saved)
 ```
 
 ---
 
-## 🔍 Search Examples
-
-### Search by Filename
-```
-Type: reports
-Results:
-  - reports/2024/january.pdf
-  - reports/2024/february.pdf
-  - reports/summary.xlsx
-```
-
-### Search by Folder Path
-```
-Type: documents/invoices
-Results:
-  - documents/invoices/2024/inv-001.pdf
-  - documents/invoices/2024/inv-002.pdf
-```
-
-### Fuzzy Search (Handles Typos)
-```
-Type: qick-start
-Results: (finds "quick-start.md")
-  - docs/quick-start.md
-  - guides/quick-start.pdf
-```
-
-### Extension Filter
-```
-Command: python -m s3_explorer -e mp4,avi
-Search: vacation
-Results:
-  - videos/vacation-2024.mp4
-  - videos/vacation-2023.mp4
-```
-
----
-
-## 📁 Download Behavior
-
-### Download Location
-
-Files are downloaded to:
-- **macOS**: `~/Downloads/s3-explorer/`
-- **Linux**: `~/Downloads/s3-explorer/` (or `$XDG_DOWNLOAD_DIR/s3-explorer/`)
-- **Windows**: `~/Downloads/s3-explorer/`
-
-### Handling Duplicate Filenames
-
-If a file with the same name already exists, S3 Explorer adds a timestamp:
-```
-original: report.pdf
-downloaded: report_20240514_153022.pdf
-```
-
-### Download Progress
-
-Large files show a progress bar:
-```
-Downloading: large-video.mp4
-Size: 150.5 MB
-Progress: ████████████░░░░░░ 65%
-```
-
----
-
-## ❓ FAQ
-
-### Q: How do I find my AWS credentials?
-
-1. Log in to AWS Console: https://console.aws.amazon.com/
-2. Go to IAM → Users → (your user)
-3. Click "Security credentials" tab
-4. Create or copy Access Key
-
-### Q: Can I use AWS profiles instead of keys?
-
-Currently, S3 Explorer requires access keys. Support for AWS profiles is planned.
-
-### Q: How do I quit from search mode?
-
-Press `Esc` to cancel search and return to directory view.
-
-### Q: Where are downloaded files saved?
-
-By default: `~/Downloads/s3-explorer/`. Use `--download-dir` to change.
-
-### Q: How do I search for files in subfolders?
-
-Use the `/` key to open search, then type your query. It searches recursively.
-
-### Q: Can I download multiple files?
-
-Currently, one file at a time. Batch download is planned.
-
-### Q: What if my bucket has thousands of files?
-
-S3 Explorer uses pagination and result limits. Use search to find specific files quickly.
-
----
-
-## 🔧 Troubleshooting
-
-### Error: "InvalidAccessKeyId"
-
-Your Access Key ID is incorrect or expired. Get new credentials from AWS Console.
-
-### Error: "SignatureDoesNotMatch"
-
-Your Secret Access Key is incorrect. Verify your credentials.
-
-### Error: "Bucket does not exist"
-
-- Check bucket name spelling
-- Ensure bucket exists in the specified region
-- Verify you have permissions to access the bucket
-
-### Error: "Connection reset by peer"
-
-- Check your internet connection
-- AWS might be experiencing issues
-- Try again in a few moments
-
-### Error: "No module named 's3_explorer'"
-
-Make sure you're in the correct directory and virtual environment is activated:
-```bash
-cd /home/saravananravi/Documents/s3-explorer
-source .venv/bin/activate
-python -m s3_explorer --help
-```
-
-### Slow Performance
-
-- Use `--max-results` to limit results (e.g., `-m 10`)
-- Use extension filter (`-e pdf`) to narrow search
-- Check your network connection speed
-
----
-
-## 🛠️ Development
-
-### Project Structure
+## Project Structure
 
 ```
 s3-explorer/
 ├── s3_explorer/
-│   ├── __init__.py        # Package init
-│   ├── __main__.py        # Entry point
-│   ├── main.py            # CLI argument parsing
-│   ├── client.py          # S3 boto3 wrapper
-│   ├── search.py          # Fuzzy search engine
-│   ├── ui.py              # Interactive TUI
-│   ├── download.py        # Download manager
-│   └── config.py          # Configuration management
-├── pyproject.toml         # Package configuration
-├── requirements.txt      # Dependencies
-├── README.md              # This file
-└── .venv/                 # Virtual environment
+│   ├── __init__.py     Package exports
+│   ├── __main__.py     Entry point  (python -m s3_explorer)
+│   ├── main.py         CLI argument parsing (click)
+│   ├── client.py       boto3 S3 wrapper with pagination
+│   ├── search.py       Fuzzy search engine (rapidfuzz, cached)
+│   ├── ui.py           Interactive TUI (prompt_toolkit)
+│   ├── download.py     Download manager with progress bar
+│   └── config.py       Profile and recent-bucket storage
+├── tests/
+│   ├── test_client.py
+│   ├── test_config.py
+│   ├── test_download.py
+│   ├── test_search.py
+│   └── test_ui.py
+├── pyproject.toml
+└── requirements.txt
 ```
 
-### Running Tests
+---
+
+## Running Tests
 
 ```bash
 source .venv/bin/activate
-pytest tests/
-```
-
-### Building Package
-
-```bash
-source .venv/bin/activate
-uv pip install build
-python -m build
+python -m pytest tests/ -v
+# 93 tests, no AWS credentials required (all S3 calls are mocked)
 ```
 
 ---
 
-## 📝 License
+## IAM Minimum Permissions
 
-MIT License - see LICENSE file for details.
-
----
-
-## 🤝 Contributing
-
-Contributions welcome! Please read the contribution guidelines first.
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Run tests
-5. Submit a pull request
-
----
-
-## 📧 Support
-
-If you encounter issues:
-1. Check the [Troubleshooting](#troubleshooting) section
-2. Review existing issues on GitHub
-3. Create a new issue with:
-   - Your OS and Python version
-   - Steps to reproduce
-   - Error messages
-   - Expected vs actual behavior
+```json
+{
+  "Effect": "Allow",
+  "Action": [
+    "s3:ListBucket",
+    "s3:GetBucketLocation",
+    "s3:GetObject"
+  ],
+  "Resource": [
+    "arn:aws:s3:::your-bucket-name",
+    "arn:aws:s3:::your-bucket-name/*"
+  ]
+}
+```
 
 ---
 
-## 🗺️ Roadmap
+## Troubleshooting
 
-### Planned Features
-- [ ] Batch file downloads
-- [ ] AWS Profile support
-- [ ] Upload files to S3
-- [ ] Delete files
-- [ ] Copy/move between buckets
-- [ ] File preview (images, text)
-- [ ] Tab completion for paths
-- [ ] Config file editing command
-- [ ] Windows terminal support improvements
+| Error | Fix |
+|-------|-----|
+| `InvalidAccessKeyId` | Key is wrong or expired — create a new one in AWS IAM |
+| `SignatureDoesNotMatch` | Secret key is wrong |
+| `NoSuchBucket` / 404 | Bucket name or region is incorrect |
+| `AccessDenied` | IAM policy needs `s3:ListBucket` + `s3:GetObject` on the bucket |
+| `No module named 's3_explorer'` | Run from project root with venv activated |
+| Slow first listing | Large buckets take longer; use `--ext` to pre-filter by extension |
 
 ---
 
-**Made with ❤️ for AWS users**
+## License
 
-*Last updated: 2025-05-14*
+MIT — see [LICENSE](LICENSE).

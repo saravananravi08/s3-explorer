@@ -118,8 +118,7 @@ def main(access_key, secret_key, region, bucket, download_dir, max_results, ext,
 
     try:
         s3_client = S3Client(access_key, secret_key, region)
-        # Test connection
-        s3_client.list_buckets()
+        s3_client.test_connection(bucket)
     except Exception as e:
         ui.error(f"Failed to connect to S3: {str(e)}")
         sys.exit(1)

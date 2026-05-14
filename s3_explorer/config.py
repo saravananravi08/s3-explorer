@@ -4,6 +4,7 @@ Handles profiles, recent buckets, and default settings
 """
 
 import os
+import sys
 import json
 from pathlib import Path
 
@@ -36,15 +37,14 @@ class ConfigManager:
     def get_default_download_dir(self):
         """Get default download directory"""
         home = Path.home()
-        if os.name == "darwin":  # macOS
+        # sys.platform is 'darwin' on macOS, 'win32' on Windows, 'linux' on Linux
+        # os.name returns 'posix' on both Linux and macOS, so it cannot distinguish them
+        if sys.platform == "win32":
             return home / "Downloads" / "s3-explorer"
-        elif os.name == "nt":  # Windows
-            return home / "Downloads" / "s3-explorer"
-        else:  # Linux
-            xdg_download = os.environ.get("XDG_DOWNLOAD_DIR")
-            if xdg_download:
-                return Path(xdg_download) / "s3-explorer"
-            return home / "Downloads" / "s3-explorer"
+        xdg_download = os.environ.get("XDG_DOWNLOAD_DIR")
+        if xdg_download:
+            return Path(xdg_download) / "s3-explorer"
+        return home / "Downloads" / "s3-explorer"
 
     def save_profile(self, name, access_key, secret_key, region, bucket=None):
         """Save a named profile"""

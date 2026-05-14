@@ -18,8 +18,12 @@ class S3Client:
             region_name=region
         )
 
+    def test_connection(self, bucket):
+        """Verify credentials and bucket access using head_bucket (no ListAllMyBuckets needed)."""
+        self.client.head_bucket(Bucket=bucket)
+
     def list_buckets(self):
-        """List all S3 buckets"""
+        """List all S3 buckets (requires s3:ListAllMyBuckets permission)."""
         response = self.client.list_buckets()
         return [bucket["Name"] for bucket in response["Buckets"]]
 

@@ -6,6 +6,7 @@ Uses prompt_toolkit for advanced terminal input handling
 import os
 import sys
 import time
+import threading
 
 from prompt_toolkit import Application
 from prompt_toolkit.application import run_in_terminal
@@ -188,6 +189,8 @@ class InteractiveUI:
         scroll_info = f"items {self.scroll_offset+1}–{end_idx} of {len(items)}" if items else "Empty directory"
         lines.append(f"\033[90m  Folders: {len(self.current_folders)} | Files: {len(self.current_files)} | {scroll_info}\033[0m")
         lines.append(f"\033[90m  [↑↓] Navigate  [Enter/o] Open  [d] Download  [/] Search  [r] Refresh  [?] Help  [q] Quit\033[0m")
+        if getattr(self, "_cache_loading", False):
+            lines.append(f"\033[90m  ⏳ Indexing bucket for search…\033[0m")
 
         if self.status_message:
             lines.append(f"\033[91m  ⚠ {self.status_message}\033[0m")
@@ -251,6 +254,17 @@ class InteractiveUI:
 
         self._refresh_directory()
 
+        # Pre-load the search index in the background so the first search is instant.
+        self._cache_loading = False
+        if self.search_engine:
+            self._cache_loading = True
+            def _preload():
+                try:
+                    self.search_engine._ensure_cache()
+                finally:
+                    self._cache_loading = False
+            threading.Thread(target=_preload, daemon=True).start()
+
         kb = KeyBindings()
         search_mode = [False]
 
@@ -279,12 +293,13 @@ class InteractiveUI:
                     return
                 if not search_input.strip():
                     return
-                if (
-                    self.search_engine
-                    and hasattr(self.search_engine, "_cache_loaded")
-                    and not self.search_engine._cache_loaded
-                ):
-                    sys.stdout.write("\033[90mIndexing bucket (first search may take a moment)…\033[0m\n")
+                # If background indexing is still running, wait for it
+                if getattr(self, "_cache_loading", False):
+                    sys.stdout.write("\033[90mWaiting for index to finish…\033[0m")
+                    sys.stdout.flush()
+                    while getattr(self, "_cache_loading", False):
+                        time.sleep(0.05)
+                    sys.stdout.write("\r\033[K")  # clear the waiting line
                     sys.stdout.flush()
                 self.search_buffer = search_input.strip()
                 self._execute_search()

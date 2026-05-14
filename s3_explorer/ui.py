@@ -109,6 +109,15 @@ class InteractiveUI:
 
     # ── Internal helpers ──────────────────────────────────────────────────────
 
+    def _format_date(self, dt):
+        """Format a datetime (or None) as YYYY-MM-DD."""
+        if dt is None:
+            return "-"
+        try:
+            return dt.strftime("%Y-%m-%d")
+        except Exception:
+            return str(dt)[:10]
+
     def _format_size(self, size_bytes):
         if size_bytes == 0:
             return "0 B"
@@ -133,6 +142,7 @@ class InteractiveUI:
                 "key": file.get("key", ""),
                 "name": file_name,
                 "size": file.get("size", 0),
+                "last_modified": file.get("last_modified"),
             })
         return items
 
@@ -187,8 +197,8 @@ class InteractiveUI:
             lines.append("")
 
         lines.append("")
-        lines.append(f"  {'#':<4} {'Type':<6} {'Name':<50} {'Size':<12}")
-        lines.append(f"  {'─'*4} {'─'*6} {'─'*50} {'─'*12}")
+        lines.append(f"  {'#':<4} {'Type':<6} {'Name':<42} {'Size':<10} {'Modified':<12}")
+        lines.append(f"  {'─'*4} {'─'*6} {'─'*42} {'─'*10} {'─'*12}")
         lines.append("")
 
         if not items:
@@ -211,30 +221,32 @@ class InteractiveUI:
                 reset = "\033[0m" if is_selected else ""
 
                 if item["type"] == "parent":
-                    icon, size_str = "📂", "-"
+                    icon, size_str, date_str = "📂", "-", "-"
                 elif item["type"] == "folder":
-                    icon, size_str = "📁", "-"
+                    icon, size_str, date_str = "📁", "-", "-"
                 else:
                     icon = "📄"
                     size_str = self._format_size(item.get("size", 0))
+                    date_str = self._format_date(item.get("last_modified"))
 
                 # Highlight matched portion when filtering
                 name = item["name"]
                 if self.filter_buffer and item["type"] != "parent":
                     q = self.filter_buffer.lower()
                     lo = name.lower()
-                    idx = lo.find(q)
-                    if idx >= 0:
+                    match_idx = lo.find(q)
+                    if match_idx >= 0:
                         name = (
-                            name[:idx]
-                            + "\033[1;33m" + name[idx:idx + len(q)] + "\033[0m"
+                            name[:match_idx]
+                            + "\033[1;33m" + name[match_idx:match_idx + len(q)] + "\033[0m"
                             + (style if style else "")
-                            + name[idx + len(q):]
+                            + name[match_idx + len(q):]
                         )
 
-                display_name = name[:48] + ".." if len(item["name"]) > 50 else name
+                raw_name = item["name"]
+                display_name = name[:40] + ".." if len(raw_name) > 42 else name
                 lines.append(
-                    f"  {prefix}{i+1:<3} {icon:<5} {style}{display_name:<50}{reset} {size_str:<12}"
+                    f"  {prefix}{i+1:<3} {icon:<5} {style}{display_name:<42}{reset} {size_str:<10} \033[90m{date_str}\033[0m"
                 )
 
         lines.append("")

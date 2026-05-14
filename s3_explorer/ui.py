@@ -8,6 +8,7 @@ import sys
 import time
 
 from prompt_toolkit import Application
+from prompt_toolkit.application import run_in_terminal
 from prompt_toolkit.layout import Layout, HSplit, Window, FormattedTextControl, ScrollablePane
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.filters import Filter as PTFilter
@@ -297,7 +298,7 @@ class InteractiveUI:
                     sys.stdout.flush()
                     time.sleep(0.8)
 
-            await event.app.run_in_terminal(get_search)
+            await run_in_terminal(get_search)
 
         @kb.add("escape")
         def escape_handler(event):
@@ -353,7 +354,7 @@ class InteractiveUI:
                 def do_download():
                     self._download_file(item["key"])
                     input("\nPress Enter to continue…")
-                await event.app.run_in_terminal(do_download)
+                await run_in_terminal(do_download)
 
         @kb.add("o", filter=DynamicFilter(lambda: not search_mode[0]))
         @kb.add("l", filter=DynamicFilter(lambda: not search_mode[0]))
@@ -367,7 +368,7 @@ class InteractiveUI:
                 def do_download():
                     self._download_file(item["key"])
                     input("\nPress Enter to continue…")
-                await event.app.run_in_terminal(do_download)
+                await run_in_terminal(do_download)
 
         @kb.add("d", filter=DynamicFilter(lambda: not search_mode[0]))
         async def download_handler(event):
@@ -376,7 +377,7 @@ class InteractiveUI:
                 def do_download():
                     self._download_file(item["key"])
                     input("\nPress Enter to continue…")
-                await event.app.run_in_terminal(do_download)
+                await run_in_terminal(do_download)
 
         # ── Navigation — search mode ──────────────────────────────────────────
 
@@ -413,7 +414,7 @@ class InteractiveUI:
             def do_download():
                 self._download_file(key)
                 input("\nPress Enter to continue…")
-            await event.app.run_in_terminal(do_download)
+            await run_in_terminal(do_download)
 
         @kb.add("d", filter=DynamicFilter(lambda: search_mode[0]))
         async def search_download_handler(event):
@@ -426,7 +427,7 @@ class InteractiveUI:
                 def do_download():
                     self._download_file(key)
                     input("\nPress Enter to continue…")
-                await event.app.run_in_terminal(do_download)
+                await run_in_terminal(do_download)
 
         # ── Misc ──────────────────────────────────────────────────────────────
 
@@ -453,7 +454,7 @@ class InteractiveUI:
             def show_help():
                 self._show_help()
                 input("\nPress Enter to continue…")
-            await event.app.run_in_terminal(show_help)
+            await run_in_terminal(show_help)
 
         # ── Build and run ─────────────────────────────────────────────────────
 

@@ -1,211 +1,130 @@
 """
-Search engine with fuzzy matching for S3 Explorer
+Search engine with fuzzy matching for S3 Explorer.
+Uses rapidfuzz for fast matching and caches the full object list so that
+repeated searches don't trigger additional S3 API calls.
 """
 
-import re
-from difflib import SequenceMatcher
+import time
+from rapidfuzz import fuzz, process as rf_process
 
 
 class SearchEngine:
     """
-    Handles search operations with fuzzy matching
-    Debounce is handled in the UI layer
+    Handles fuzzy search over an S3 bucket.
+
+    Object list is fetched once and cached for `cache_ttl` seconds (default 5 min).
+    Call invalidate_cache() or press [r] in the UI to force a fresh fetch.
     """
 
-    def __init__(self, s3_client, bucket):
+    def __init__(self, s3_client, bucket, cache_ttl=300):
         self.s3_client = s3_client
         self.bucket = bucket
-        self._cache = []
-        self._cache_time = 0
+        self.cache_ttl = cache_ttl
 
-    def search(self, query, max_results=50, extensions=None):
-        """
-        Search for objects matching query
-        Uses fuzzy matching for better results
-        """
-        if not query or len(query.strip()) == 0:
-            return []
+        self._all_objects = []
+        self._cache_loaded = False
+        self._cache_time = 0.0
 
-        query = query.strip()
-        results = []
+    # ── Cache management ──────────────────────────────────────────────────────
 
-        # Use paginated search for fresh results
+    def _ensure_cache(self):
+        """Populate the in-memory object list if the cache is cold or stale."""
+        now = time.monotonic()
+        if self._cache_loaded and (now - self._cache_time) < self.cache_ttl:
+            return
+
+        objects = []
         paginator = self.s3_client.client.get_paginator("list_objects_v2")
-        pages = paginator.paginate(Bucket=self.bucket, MaxKeys=1000)
+        for page in paginator.paginate(Bucket=self.bucket, MaxKeys=1000):
+            for obj in page.get("Contents", []):
+                key = obj["Key"]
+                if not key.endswith("/"):
+                    objects.append({
+                        "key": key,
+                        "size": obj.get("Size", 0),
+                        "last_modified": obj.get("LastModified"),
+                    })
 
-        for page in pages:
-            if "Contents" in page:
-                for obj in page["Contents"]:
-                    key = obj["Key"]
+        self._all_objects = objects
+        self._cache_loaded = True
+        self._cache_time = now
 
-                    # Skip folders
-                    if key.endswith("/"):
-                        continue
+    def invalidate_cache(self):
+        """Force the next search to re-fetch from S3."""
+        self._cache_loaded = False
+        self._all_objects = []
 
-                    # Apply extension filter
-                    if extensions:
-                        ext = key.split(".")[-1].lower() if "." in key else ""
-                        if ext not in extensions:
-                            continue
-
-                    # Check if query matches
-                    match = self._match_score(query, key)
-                    if match > 0:
-                        results.append({
-                            "key": key,
-                            "score": match,
-                            "size": obj.get("Size", 0),
-                            "last_modified": obj.get("LastModified")
-                        })
-
-            if len(results) >= max_results * 2:  # Get more for sorting
-                break
-
-        # Sort by score (highest first)
-        results.sort(key=lambda x: x["score"], reverse=True)
-
-        return results[:max_results]
+    # ── Search ────────────────────────────────────────────────────────────────
 
     def fuzzy_search(self, query, max_results=50, extensions=None):
         """
-        Fuzzy search that finds similar results even with typos
+        Fuzzy-search the bucket for objects matching *query*.
+
+        Uses rapidfuzz partial_ratio so partial/substring matches score high.
+        Results are sorted by score descending.
         """
-        if not query or len(query.strip()) == 0:
+        if not query or not query.strip():
             return []
 
-        query = query.strip().lower()
+        self._ensure_cache()
+        query = query.strip()
+
+        candidates = self._all_objects
+        if extensions:
+            ext_set = {e.lower().lstrip(".") for e in extensions}
+            candidates = [
+                o for o in candidates
+                if "." in o["key"] and o["key"].rsplit(".", 1)[-1].lower() in ext_set
+            ]
+
+        if not candidates:
+            return []
+
+        keys = [o["key"] for o in candidates]
+
+        # partial_ratio scores substrings highly, which is what we want for
+        # path searches like "reports/2024" or short filename fragments.
+        matches = rf_process.extract(
+            query,
+            keys,
+            scorer=fuzz.partial_ratio,
+            limit=max_results * 2,
+            score_cutoff=40,
+        )
+
         results = []
+        for _key, score, idx in matches:
+            results.append({**candidates[idx], "score": score})
 
-        # Split query into words for partial matching
-        query_parts = query.split()
-        query_length = len(query)
-
-        paginator = self.s3_client.client.get_paginator("list_objects_v2")
-        pages = paginator.paginate(Bucket=self.bucket, MaxKeys=1000)
-
-        for page in pages:
-            if "Contents" in page:
-                for obj in page["Contents"]:
-                    key = obj["Key"]
-
-                    if key.endswith("/"):
-                        continue
-
-                    if extensions:
-                        ext = key.split(".")[-1].lower() if "." in key else ""
-                        if ext not in extensions:
-                            continue
-
-                    key_lower = key.lower()
-
-                    # Calculate multiple match scores
-                    scores = []
-
-                    # 1. Exact substring match (highest score)
-                    if query in key_lower:
-                        scores.append((100, "exact_substring"))
-                    else:
-                        # 2. SequenceMatcher for fuzzy match
-                        ratio = SequenceMatcher(None, query, key_lower).ratio()
-                        scores.append((int(ratio * 80), "fuzzy"))
-
-                        # 3. All query parts must be present somewhere
-                        all_parts_found = all(part in key_lower for part in query_parts)
-                        if all_parts_found and len(query_parts) > 1:
-                            scores.append((60, "all_parts"))
-
-                        # 4. Prefix match
-                        if key_lower.startswith(query):
-                            scores.append((90, "prefix"))
-                        elif key_lower.startswith(query.split("/")[-1] if "/" in query else query[:3]):
-                            scores.append((50, "partial_prefix"))
-
-                        # 5. Filename match (ignore path)
-                        filename = key.split("/")[-1].lower()
-                        filename_ratio = SequenceMatcher(None, query, filename).ratio()
-                        if filename_ratio > 0.6:
-                            scores.append((int(filename_ratio * 70), "filename"))
-
-                    # Use best score
-                    best_score = max(scores) if scores else (0, "none")
-
-                    if best_score[0] > 0:
-                        results.append({
-                            "key": key,
-                            "score": best_score[0],
-                            "match_type": best_score[1],
-                            "size": obj.get("Size", 0),
-                            "last_modified": obj.get("LastModified")
-                        })
-
-            if len(results) >= max_results * 3:
-                break
-
-        # Sort by score
         results.sort(key=lambda x: x["score"], reverse=True)
         return results[:max_results]
 
-    def _match_score(self, query, key):
-        """Calculate match score between query and key"""
-        query = query.lower()
-        key_lower = key.lower()
+    # Keep the old name as an alias so any callers don't break
+    def search(self, query, max_results=50, extensions=None):
+        return self.fuzzy_search(query, max_results, extensions)
 
-        # Exact contains (highest priority)
-        if query in key_lower:
-            # Higher score for exact word boundaries
-            if re.search(rf'\b{re.escape(query)}\b', key_lower):
-                return 100
-            return 90
-
-        # Prefix match
-        if key_lower.startswith(query):
-            return 85
-
-        # Check if all query words are in the key
-        query_words = query.split()
-        key_words = key_lower.split("/")
-
-        all_found = all(qw in "/".join(key_words) for qw in query_words)
-        if all_found:
-            return 75
-
-        # Fuzzy match using SequenceMatcher
-        ratio = SequenceMatcher(None, query, key_lower).ratio()
-        return int(ratio * 60) if ratio > 0.4 else 0
+    # ── Utilities ─────────────────────────────────────────────────────────────
 
     def get_suggestions(self, prefix, max_results=10):
-        """
-        Get path suggestions based on prefix
-        Useful for autocomplete
-        """
+        """Return path prefix suggestions (for autocomplete)."""
         suggestions = set()
-
         paginator = self.s3_client.client.get_paginator("list_objects_v2")
-        pages = paginator.paginate(Bucket=self.bucket, Prefix=prefix, MaxKeys=100)
-
-        for page in pages:
-            if "CommonPrefixes" in page:
-                for cp in page["CommonPrefixes"]:
-                    suggestions.add(cp["Prefix"])
-
-            if "Contents" in page:
-                for obj in page["Contents"]:
-                    key = obj["Key"]
-                    # Add parent directories as suggestions
-                    parts = key.rstrip("/").split("/")
-                    if len(parts) > 1:
-                        suggestions.add("/".join(parts[:-1]) + "/")
-
-        return sorted(list(suggestions))[:max_results]
+        for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix, MaxKeys=100):
+            for cp in page.get("CommonPrefixes", []):
+                suggestions.add(cp["Prefix"])
+            for obj in page.get("Contents", []):
+                parts = obj["Key"].rstrip("/").split("/")
+                if len(parts) > 1:
+                    suggestions.add("/".join(parts[:-1]) + "/")
+        return sorted(suggestions)[:max_results]
 
     def get_path_parts(self, key):
-        """Extract path parts from a key for breadcrumb display"""
+        """Return breadcrumb parts for a key."""
         parts = key.rstrip("/").split("/")
-        return [{"name": p, "path": "/".join(parts[:i+1]) + "/"} for i, p in enumerate(parts)]
+        return [{"name": p, "path": "/".join(parts[: i + 1]) + "/"} for i, p in enumerate(parts)]
 
     @staticmethod
     def format_size(size_bytes):
-        """Format bytes to human readable size"""
         for unit in ["B", "KB", "MB", "GB", "TB"]:
             if size_bytes < 1024:
                 return f"{size_bytes:.1f} {unit}"

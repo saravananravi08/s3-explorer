@@ -7,15 +7,24 @@ import os
 import sys
 import time
 
-from prompt_toolkit import Application
+from prompt_toolkit import Application, prompt
 from prompt_toolkit.buffer import Buffer
-from prompt_toolkit.layout import Layout, HSplit, Window, FormattedTextControl
-from prompt_toolkit.styles import Style
-from prompt_toolkit.widgets import TextArea
+from prompt_toolkit.layout import Layout, HSplit, VSplit, Window, FormattedTextControl, ScrollablePane
 from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.filters import Filter as PTFilter
+from prompt_toolkit.formatted_text import ANSI, HTML
+from prompt_toolkit.styles import Style
 
 from rich.console import Console
 from rich.table import Table
+
+
+class DynamicFilter(PTFilter):
+    """Filter that wraps a callable, evaluated at runtime."""
+    def __init__(self, func):
+        self.func = func
+    def __call__(self):
+        return self.func()
 
 
 class InteractiveUI:
@@ -36,6 +45,7 @@ class InteractiveUI:
         self.current_files = []
         self.current_folders = []
         self.selected_index = 0
+        self.scroll_offset = 0  # Track scroll position
         self.search_results = []
         self.is_searching = False
         self.search_buffer = ""
@@ -58,6 +68,18 @@ class InteractiveUI:
     def set_max_results(self, max_results):
         self.max_results = max_results
 
+    def prompt(self, text, default=None):
+        """Prompt for text input."""
+        from prompt_toolkit import prompt as pt_prompt
+        if default:
+            return pt_prompt(f"{text} [{default}]: ", default=default)
+        return pt_prompt(f"{text}: ")
+
+    def prompt_secret(self, text):
+        """Prompt for secret input (password)."""
+        from prompt_toolkit import prompt as pt_prompt
+        return pt_prompt(f"{text}: ", is_password=True)
+
     def title(self, text):
         if not self.quiet:
             self.console.print(f"\n[bold cyan]╔{'═' * 58}╗[/bold cyan]")
@@ -73,7 +95,7 @@ class InteractiveUI:
             self.console.print(f"[green]✓ {text}[/green]")
 
     def error(self, text):
-        self.console.print(f"[red]✗ {text}[/red]", err=True)
+        self.console.print(f"[red]✗ {text}[/red]")
 
     def warning(self, text):
         self.console.print(f"[yellow]⚠ {text}[/yellow]")
@@ -120,6 +142,15 @@ class InteractiveUI:
         """Get total number of items in current view"""
         return len(self.current_folders) + len(self.current_files) + (1 if self.current_path else 0)
 
+    def _auto_scroll(self):
+        """Auto-scroll to keep selection visible"""
+        visible_height = 15
+        if self.selected_index >= self.scroll_offset + visible_height:
+            self.scroll_offset = self.selected_index - visible_height + 1
+        elif self.selected_index < self.scroll_offset:
+            self.scroll_offset = self.selected_index
+        self.scroll_offset = max(0, self.scroll_offset)
+
     def _render_directory_view(self):
         """Render current directory as formatted text"""
         lines = []
@@ -144,7 +175,11 @@ class InteractiveUI:
         lines.append(f"  {'--':<4} {'----':<6} {'----':<50} {'----':<12}")
         lines.append("")
 
-        for i, item in enumerate(items):
+        # Render only visible items (with scrolling)
+        visible_height = 15
+        end_idx = min(len(items), self.scroll_offset + visible_height)
+        for i in range(self.scroll_offset, end_idx):
+            item = items[i]
             is_selected = i == self.selected_index
             prefix = "\033[1;36m❯\033[0m " if is_selected else "  "
             style = "\033[1;36m" if is_selected else ""
@@ -161,11 +196,12 @@ class InteractiveUI:
 
             name = item["name"][:48] + ".." if len(item["name"]) > 50 else item["name"]
 
+            display_idx = self.scroll_offset + (i - self.scroll_offset) + 1
             reset = "\033[0m" if is_selected else ""
-            lines.append(f"  {prefix}{i+1:<3} {icon:<5} {style}{name:<50}{reset} {size_str:<12}")
+            lines.append(f"  {prefix}{display_idx:<3} {icon:<5} {style}{name:<50}{reset} {size_str:<12}")
 
         lines.append("")
-        lines.append(f"\033[90m  Folders: {len(self.current_folders)} | Files: {len(self.current_files)} | Press / to search, ? for help\033[0m")
+        lines.append(f"\033[90m  Folders: {len(self.current_folders)} | Files: {len(self.current_files)} | Items: {len(items)} | Scroll: PgUp/PgDn\033[0m")
 
         return "\n".join(lines)
 
@@ -179,7 +215,9 @@ class InteractiveUI:
         lines.append("")
 
         if not self.search_buffer:
-            lines.append("  \033[90mType to search... (↑↓ navigate, Enter select, Esc cancel)\033[0m")
+            lines.append("  \033[90mType to search (fuzzy match)...\033[0m")
+            lines.append("  \033[90mPress / then type your search query\033[0m")
+            lines.append("  \033[90m(↑↓ navigate, Enter open, Esc cancel)\033[0m")
         elif not self.search_results:
             lines.append(f"  \033[90mNo results for '{self.search_buffer}'\033[0m")
         else:
@@ -187,7 +225,8 @@ class InteractiveUI:
             lines.append(f"  \033[90m(↑↓ navigate, Enter select, Esc cancel)\033[0m")
             lines.append("")
 
-            for i, result in enumerate(self.search_results[:20]):
+            for i in range(self.scroll_offset, min(len(self.search_results), self.scroll_offset + 15)):
+                result = self.search_results[i]
                 is_selected = i == self.selected_index
                 prefix = "\033[1;36m❯\033[0m " if is_selected else "  "
                 style = "\033[1;36m" if is_selected else ""
@@ -242,11 +281,24 @@ class InteractiveUI:
 
         @kb.add("/")
         def search_handler(event):
-            search_mode[0] = True
-            self.is_searching = True
-            self.search_buffer = ""
-            self.search_results = []
-            self.selected_index = 0
+            # Use simple input for search
+            try:
+                search_input = input('\n\033[1;35mSearch (fuzzy match): \033[0m')
+                if search_input:
+                    self.search_buffer = search_input
+                    self._execute_search()
+                    if self.search_results:
+                        search_mode[0] = True
+                        self.is_searching = True
+                        self.selected_index = 0
+                        self.scroll_offset = 0
+                else:
+                    search_mode[0] = False
+                    self.is_searching = False
+            except Exception as e:
+                print(f"\033[1;31mSearch error: {e}\033[0m")
+                search_mode[0] = False
+                self.is_searching = False
 
         @kb.add("escape")
         def escape_handler(event):
@@ -255,18 +307,41 @@ class InteractiveUI:
                 self.is_searching = False
                 self.search_buffer = ""
 
-        @kb.add("up", filter=lambda: not search_mode[0])
+        @kb.add("up", filter=DynamicFilter(lambda: not search_mode[0]))
         def up_handler(event):
             if self.selected_index > 0:
                 self.selected_index -= 1
+                self._auto_scroll()
 
-        @kb.add("down", filter=lambda: not search_mode[0])
+        @kb.add("down", filter=DynamicFilter(lambda: not search_mode[0]))
         def down_handler(event):
             total = self._get_total_items()
             if self.selected_index < total - 1:
                 self.selected_index += 1
+                self._auto_scroll()
 
-        @kb.add("enter", filter=lambda: not search_mode[0])
+        @kb.add("pageup", filter=DynamicFilter(lambda: not search_mode[0]))
+        def pageup_handler(event):
+            self.selected_index = max(0, self.selected_index - 10)
+            self._auto_scroll()
+
+        @kb.add("pagedown", filter=DynamicFilter(lambda: not search_mode[0]))
+        def pagedown_handler(event):
+            total = self._get_total_items()
+            self.selected_index = min(total - 1, self.selected_index + 10)
+            self._auto_scroll()
+
+        @kb.add("home", filter=DynamicFilter(lambda: not search_mode[0]))
+        def home_handler(event):
+            self.selected_index = 0
+            self.scroll_offset = 0
+
+        @kb.add("end", filter=DynamicFilter(lambda: not search_mode[0]))
+        def end_handler(event):
+            self.selected_index = self._get_total_items() - 1
+            self._auto_scroll()
+
+        @kb.add("enter", filter=DynamicFilter(lambda: not search_mode[0]))
         def enter_handler(event):
             item = self._get_item_at_index(self.selected_index)
             if item:
@@ -279,8 +354,8 @@ class InteractiveUI:
         def refresh_handler(event):
             self._refresh_directory()
 
-        @kb.add("o", filter=lambda: not search_mode[0])
-        @kb.add("l", filter=lambda: not search_mode[0])
+        @kb.add("o", filter=DynamicFilter(lambda: not search_mode[0]))
+        @kb.add("l", filter=DynamicFilter(lambda: not search_mode[0]))
         def open_handler(event):
             item = self._get_item_at_index(self.selected_index)
             if item:
@@ -289,44 +364,33 @@ class InteractiveUI:
                 else:
                     self._handle_file(item)
 
-        @kb.add("d", filter=lambda: not search_mode[0])
+        @kb.add("d", filter=DynamicFilter(lambda: not search_mode[0]))
         def download_handler(event):
             item = self._get_item_at_index(self.selected_index)
             if item and item["type"] == "file":
                 self._download_file(item["key"])
 
         @kb.add("h")
-        def home_handler(event):
+        def go_home_handler(event):
             self.current_path = ""
             self.selected_index = 0
+            self.scroll_offset = 0
             self._refresh_directory()
 
         @kb.add("?")
         def help_handler(event):
             self._show_help()
 
-        @kb.add("any", eager=True, filter=lambda: search_mode[0])
-        def char_handler(event):
-            """Handle character input in search mode"""
-            if hasattr(event, 'key') and event.key:
-                return
-            # Get character from key
-            try:
-                char = event.char
-                if char:
-                    self.search_buffer += char
-                    self.search_start_time = time.time()
-                    self.selected_index = 0
-            except:
-                pass
+        # Create the text display - use ANSI wrapper for proper escape code handling
+        def get_display_fragments():
+            text = get_display_text()
+            # Convert ANSI escape codes to styled fragments
+            return ANSI(text)
 
-        # Create the text display
-        text_control = FormattedTextControl(
-            lambda: [('', get_display_text())]
-        )
+        text_control = FormattedTextControl(get_display_fragments)
 
         container = HSplit([
-            Window(content=text_control, align="left"),
+            ScrollablePane(content=Window(content=text_control, align="left")),
         ])
 
         layout = Layout(container)
@@ -350,8 +414,11 @@ class InteractiveUI:
         return result
 
     def _execute_search(self):
-        """Execute the search with debounce"""
-        if self.search_buffer and self.search_engine:
+        """Execute the search"""
+        if not self.search_buffer:
+            self.search_results = []
+            return
+        if self.search_engine:
             try:
                 self.search_results = self.search_engine.fuzzy_search(
                     self.search_buffer,
@@ -363,7 +430,7 @@ class InteractiveUI:
                 self.search_results = []
 
     def _navigate_to(self, item):
-        """Navigate to a folder or parent directory"""
+        """"Navigate to a folder or parent directory"""
         if item["type"] == "parent":
             parts = self.current_path.rstrip("/").split("/")
             if len(parts) > 1 and parts[0]:
@@ -376,6 +443,7 @@ class InteractiveUI:
             self.current_path = item["path"]
 
         self.selected_index = 0
+        self.scroll_offset = 0  # Reset scroll on navigation
         self._refresh_directory()
 
     def _handle_file(self, item):

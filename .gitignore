@@ -1,14 +1,15 @@
-# Environment
-.env
-.venv/
-venv/
-ENV/
-
-# Python
+# Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
 *$py.class
-*.so
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+
+# Distribution / packaging
 .Python
 build/
 develop-eggs/
@@ -26,6 +27,37 @@ wheels/
 .installed.cfg
 *.egg
 
+# PyInstaller
+*.manifest
+*.spec
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+.pytest_cache/
+
+# Environments
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
 # IDE
 .idea/
 .vscode/
@@ -37,15 +69,9 @@ wheels/
 .DS_Store
 Thumbs.db
 
-# Testing
-.pytest_cache/
-.coverage
-htmlcov/
-.tox/
+# Project specific
+s3_explorer.egg-info/
+*.log
 
-# Virtual environments
-.venv/
-venv/
-
-# Local configs
-*.local
+# Downloaded files
+Downloads/s3-explorer/

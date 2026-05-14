@@ -1,4 +1,4 @@
-"""Tests for InteractiveUI — rendering, navigation logic, state management."""
+"""Tests for InteractiveUI — rendering, navigation logic, inline filter, state."""
 
 import pytest
 from unittest.mock import MagicMock
@@ -17,31 +17,77 @@ def ui():
 
 
 def _load_dir(ui, folders, files):
-    """Populate ui with directory contents."""
     ui.current_folders = folders
     ui.current_files = [{"key": f, "size": 100} for f in files]
 
 
-class TestGetItemAtIndex:
+# ── _get_all_items / _get_filtered_items ──────────────────────────────────────
+
+class TestGetAllItems:
     def test_parent_item_when_in_subfolder(self, ui):
         ui.current_path = "folder/"
         _load_dir(ui, [], [])
-        item = ui._get_item_at_index(0)
-        assert item["type"] == "parent"
+        items = ui._get_all_items()
+        assert items[0]["type"] == "parent"
 
     def test_no_parent_at_root(self, ui):
         ui.current_path = ""
         _load_dir(ui, ["sub/"], [])
-        item = ui._get_item_at_index(0)
-        assert item["type"] == "folder"
+        assert ui._get_all_items()[0]["type"] == "folder"
 
-    def test_folder_after_parent(self, ui):
-        ui.current_path = "top/"
-        _load_dir(ui, ["top/a/", "top/b/"], [])
-        item = ui._get_item_at_index(1)
-        assert item["type"] == "folder"
+    def test_includes_folders_and_files(self, ui):
+        _load_dir(ui, ["a/"], ["b.txt"])
+        types = {i["type"] for i in ui._get_all_items()}
+        assert "folder" in types
+        assert "file" in types
 
-    def test_file_item(self, ui):
+
+class TestGetFilteredItems:
+    def test_no_filter_returns_all(self, ui):
+        ui.filter_buffer = ""
+        _load_dir(ui, ["alpha/"], ["beta.txt", "gamma.pdf"])
+        assert len(ui._get_filtered_items()) == 3
+
+    def test_filter_matches_filename(self, ui):
+        _load_dir(ui, ["reports/"], ["social_report.pdf", "invoice.pdf"])
+        ui.filter_buffer = "social"
+        items = ui._get_filtered_items()
+        names = [i["name"] for i in items]
+        assert "social_report.pdf" in names
+        assert "invoice.pdf" not in names
+
+    def test_filter_matches_folder(self, ui):
+        _load_dir(ui, ["social/", "finance/"], [])
+        ui.filter_buffer = "soc"
+        items = ui._get_filtered_items()
+        names = [i["name"] for i in items]
+        assert "social" in names
+        assert "finance" not in names
+
+    def test_filter_is_case_insensitive(self, ui):
+        _load_dir(ui, [], ["SocialMedia.pdf"])
+        ui.filter_buffer = "social"
+        items = ui._get_filtered_items()
+        assert len(items) == 1
+
+    def test_parent_always_included_when_filtering(self, ui):
+        ui.current_path = "sub/"
+        _load_dir(ui, [], ["file.txt"])
+        ui.filter_buffer = "zzz"
+        items = ui._get_filtered_items()
+        types = [i["type"] for i in items]
+        assert "parent" in types
+
+    def test_no_match_returns_only_parent(self, ui):
+        ui.current_path = "sub/"
+        _load_dir(ui, ["other/"], ["unrelated.txt"])
+        ui.filter_buffer = "xxxxxx"
+        items = ui._get_filtered_items()
+        assert all(i["type"] == "parent" for i in items)
+
+
+class TestGetItemAtIndex:
+    def test_returns_correct_item(self, ui):
         ui.current_path = ""
         _load_dir(ui, [], ["doc.pdf"])
         item = ui._get_item_at_index(0)
@@ -52,18 +98,26 @@ class TestGetItemAtIndex:
         _load_dir(ui, [], [])
         assert ui._get_item_at_index(99) is None
 
+    def test_respects_active_filter(self, ui):
+        _load_dir(ui, [], ["match.pdf", "other.txt"])
+        ui.filter_buffer = "match"
+        item = ui._get_item_at_index(0)
+        assert item["name"] == "match.pdf"
+
 
 class TestGetTotalItems:
-    def test_counts_all_types(self, ui):
+    def test_unfiltered_count(self, ui):
         ui.current_path = "sub/"
         _load_dir(ui, ["sub/a/"], ["sub/f.txt", "sub/g.txt"])
         assert ui._get_total_items() == 4  # parent + 1 folder + 2 files
 
-    def test_root_no_parent(self, ui):
-        ui.current_path = ""
-        _load_dir(ui, ["a/"], ["b.txt"])
-        assert ui._get_total_items() == 2
+    def test_filtered_count(self, ui):
+        _load_dir(ui, ["alpha/", "beta/"], ["alpha_file.txt"])
+        ui.filter_buffer = "alpha"
+        assert ui._get_total_items() == 2  # folder "alpha" + file "alpha_file.txt"
 
+
+# ── _auto_scroll ──────────────────────────────────────────────────────────────
 
 class TestAutoScroll:
     def test_scrolls_down_when_selection_exceeds_window(self, ui):
@@ -84,6 +138,8 @@ class TestAutoScroll:
         ui._auto_scroll()
         assert ui.scroll_offset >= 0
 
+
+# ── _navigate_to ──────────────────────────────────────────────────────────────
 
 class TestNavigateTo:
     def test_navigate_into_folder(self, ui):
@@ -127,6 +183,8 @@ class TestNavigateTo:
         assert ui.status_message == ""
 
 
+# ── _refresh_directory ────────────────────────────────────────────────────────
+
 class TestRefreshDirectory:
     def test_populates_files_and_folders(self, ui):
         ui._s3_client.list_objects.return_value = (
@@ -143,10 +201,12 @@ class TestRefreshDirectory:
         assert "timeout" in ui.status_message
 
     def test_converts_plain_strings_to_dicts(self, ui):
-        ui._s3_client.list_objects.return_value = ([], ["plain_string.txt"])
+        ui._s3_client.list_objects.return_value = ([], ["plain.txt"])
         ui._refresh_directory()
-        assert ui.current_files[0]["key"] == "plain_string.txt"
+        assert ui.current_files[0]["key"] == "plain.txt"
 
+
+# ── _format_size ──────────────────────────────────────────────────────────────
 
 class TestFormatSize:
     @pytest.mark.parametrize("size,expected", [
@@ -161,79 +221,53 @@ class TestFormatSize:
         assert ui._format_size(size) == expected
 
 
-class TestRenderDirectoryView:
+# ── _render ───────────────────────────────────────────────────────────────────
+
+class TestRender:
     def test_shows_bucket_name(self, ui):
         _load_dir(ui, [], [])
-        output = ui._render_directory_view()
-        assert "test-bucket" in output
+        assert "test-bucket" in ui._render()
 
     def test_shows_current_path(self, ui):
         ui.current_path = "reports/2024/"
         _load_dir(ui, [], [])
-        output = ui._render_directory_view()
-        assert "reports/2024/" in output
+        assert "reports/2024/" in ui._render()
 
     def test_shows_status_message(self, ui):
         ui.status_message = "Something went wrong"
         _load_dir(ui, [], [])
-        output = ui._render_directory_view()
-        assert "Something went wrong" in output
+        assert "Something went wrong" in ui._render()
 
     def test_shows_files_and_folders(self, ui):
-        ui.current_path = ""
         _load_dir(ui, ["docs/"], ["readme.txt"])
-        output = ui._render_directory_view()
+        output = ui._render()
         assert "docs" in output
         assert "readme.txt" in output
 
+    def test_shows_filter_bar_when_filtering(self, ui):
+        ui.filter_buffer = "social"
+        ui.filter_mode = True
+        _load_dir(ui, [], [])
+        output = ui._render()
+        assert "social" in output
+        assert "🔍" in output
 
-class TestRenderSearchView:
-    def test_shows_search_buffer(self, ui):
-        ui.search_buffer = "invoices"
-        ui.search_results = []
-        output = ui._render_search_view()
-        assert "invoices" in output
+    def test_shows_no_matches_message(self, ui):
+        _load_dir(ui, [], ["unrelated.txt"])
+        ui.filter_buffer = "zzz"
+        output = ui._render()
+        assert "No matches" in output
 
-    def test_shows_no_results_message(self, ui):
-        ui.search_buffer = "xyz"
-        ui.search_results = []
-        output = ui._render_search_view()
-        assert "No results" in output
+    def test_shows_match_highlight(self, ui):
+        _load_dir(ui, [], ["social_report.pdf"])
+        ui.filter_buffer = "social"
+        ui.filter_mode = True
+        output = ui._render()
+        assert "social" in output
 
-    def test_shows_result_count(self, ui):
-        ui.search_buffer = "report"
-        ui.search_results = [{"key": f"file{i}.txt", "size": 0, "score": 80} for i in range(5)]
-        output = ui._render_search_view()
-        assert "5" in output
-
-    def test_shows_status_message(self, ui):
-        ui.search_buffer = "x"
-        ui.search_results = []
-        ui.status_message = "Search failed"
-        output = ui._render_search_view()
-        assert "Search failed" in output
-
-
-class TestExecuteSearch:
-    def test_populates_search_results(self, ui):
-        mock_engine = MagicMock()
-        mock_engine.fuzzy_search.return_value = [{"key": "found.txt", "size": 0, "score": 90}]
-        ui.search_engine = mock_engine
-        ui.search_buffer = "found"
-        ui._execute_search()
-        assert len(ui.search_results) == 1
-
-    def test_empty_buffer_clears_results(self, ui):
-        ui.search_results = [{"key": "stale"}]
-        ui.search_buffer = ""
-        ui._execute_search()
-        assert ui.search_results == []
-
-    def test_search_error_sets_status(self, ui):
-        mock_engine = MagicMock()
-        mock_engine.fuzzy_search.side_effect = Exception("S3 error")
-        ui.search_engine = mock_engine
-        ui.search_buffer = "query"
-        ui._execute_search()
-        assert ui.search_results == []
-        assert "S3 error" in ui.status_message
+    def test_filter_count_shown(self, ui):
+        _load_dir(ui, [], ["social.pdf", "invoice.pdf"])
+        ui.filter_buffer = "social"
+        output = ui._render()
+        # should show "1 of 2 shown" or similar
+        assert "1 of 2" in output

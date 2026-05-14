@@ -1,0 +1,17 @@
+# S3 Explorer CLI dependencies
+
+# AWS SDK
+boto3>=1.26.0
+botocore>=1.29.0
+
+# CLI Framework
+click>=8.0.0
+
+# Rich Terminal UI
+rich>=13.0.0
+
+# Fuzzy matching
+rapidfuzz>=3.0.0
+
+# Advanced Terminal UI (better keyboard handling)
+prompt-toolkit>=3.0.0
